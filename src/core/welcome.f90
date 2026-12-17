@@ -95,10 +95,19 @@ CONTAINS
     strlen = LEN_TRIM(c_commit_id)
     strmin = 1
     strmax = strmin + 12
+    c_version = 0
     c_revision = -1
+    c_minor_rev = 0
 
     IF (c_commit_id(1:1) == 'v') THEN
       strmin = 2
+    END IF
+
+    ! Built without git tags the commit ID begins 'unknown': no version to read
+    IF (SCAN(c_commit_id(strmin:strmin), '0123456789') == 0) THEN
+      strmin = 1
+      strlen = 0
+      strmax = MAX(INDEX(c_commit_id, '-') - 1, 0)
     END IF
 
     ! Version
