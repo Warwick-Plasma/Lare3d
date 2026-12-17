@@ -339,6 +339,7 @@ CONTAINS
     eta = 0.0_num
     visc_dep = 0.0_num
     ohmic_dep = 0.0_num
+    gamma_boris = 1.0_num
 
     CALL mpi_create_types
 
