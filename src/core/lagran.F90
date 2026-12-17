@@ -218,6 +218,7 @@ CONTAINS
 #endif
     REAL(num) :: dv
     REAL(num) :: fx, fy, fz
+    REAL(num) :: b2v, va2, gbv, fpar
 
 #ifndef CAUCHY
     bx0(:,:,:) = bx(:,:,:)
@@ -372,16 +373,38 @@ CONTAINS
           jy = (jy1 + jy2) * 0.5_num
           jz = (jz1 + jz2) * 0.5_num
 #endif
-          fx = fx + gamma_boris(ix,iy,iz) *(jy * bzv - jz * byv)
-          fy = fy + gamma_boris(ix,iy,iz) *(jz * bxv - jx * bzv)
-          fz = fz + gamma_boris(ix,iy,iz) *(jx * byv - jy * bxv)
+          fx = fx + (jy * bzv - jz * byv)
+          fy = fy + (jz * bxv - jx * bzv)
+          fz = fz + (jx * byv - jy * bxv)
 
           fz = fz - rho_v(ix,iy,iz) * grav(iz)
 
+          ! Total force on the vertex, including shock viscosity
+          fx = fx + fx_visc(ix,iy,iz)
+          fy = fy + fy_visc(ix,iy,iz)
+          fz = fz + fz_visc(ix,iy,iz)
+
+          ! Boris correction, at the vertex (its B and mass): where the Alfven
+          ! speed vA exceeds va_max, the force across B (pressure, Lorentz,
+          ! gravity, shock viscosity) is divided by vA^2 / va_max^2, the extra
+          ! inertia of a reduced light speed, so the Alfven speed is capped at
+          ! va_max. The force along B is unchanged.
+          IF (boris) THEN
+            b2v = bxv**2 + byv**2 + bzv**2
+            va2 = b2v / MAX(rho_v(ix,iy,iz), none_zero)
+            IF (va2 > va_max2) THEN
+              gbv = va_max2 / va2
+              fpar = (fx * bxv + fy * byv + fz * bzv) / b2v
+              fx = gbv * fx + (1.0_num - gbv) * fpar * bxv
+              fy = gbv * fy + (1.0_num - gbv) * fpar * byv
+              fz = gbv * fz + (1.0_num - gbv) * fpar * bzv
+            END IF
+          END IF
+
           ! Find half step velocity needed for remap
-          vx1(ix,iy,iz) = vx(ix,iy,iz) + dt2 * (fx_visc(ix,iy,iz) + fx) / rho_v(ix,iy,iz)
-          vy1(ix,iy,iz) = vy(ix,iy,iz) + dt2 * (fy_visc(ix,iy,iz) + fy) / rho_v(ix,iy,iz)
-          vz1(ix,iy,iz) = vz(ix,iy,iz) + dt2 * (fz_visc(ix,iy,iz) + fz) / rho_v(ix,iy,iz)
+          vx1(ix,iy,iz) = vx(ix,iy,iz) + dt2 * fx / rho_v(ix,iy,iz)
+          vy1(ix,iy,iz) = vy(ix,iy,iz) + dt2 * fy / rho_v(ix,iy,iz)
+          vz1(ix,iy,iz) = vz(ix,iy,iz) + dt2 * fz / rho_v(ix,iy,iz)
         END DO
       END DO
     END DO
@@ -1103,8 +1126,10 @@ CONTAINS
           ! Sound speed squared
           rho0 = MAX(rho(ix, iy, iz), none_zero)
           w2 = w1 / rho0
-          IF (boris .AND. (w2 .GE. va_max2)) THEN
-            gamma_boris(ix,iy,iz) = 1.0_num / (1.0_num + w2 / va_max2)
+          ! Boris (see predictor_corrector_step): above va_max the Alfven speed
+          ! is capped at va_max. Sound, along B, is not slowed
+          IF (boris .AND. (w2 > va_max2)) THEN
+            gamma_boris(ix,iy,iz) = va_max2 / w2
           END IF
           cs2 = (gamma * pressure(ix,iy,iz) + gamma_boris(ix,iy,iz) * w1) / rho0
 
